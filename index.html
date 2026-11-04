@@ -1476,7 +1476,8 @@ var AGE_WARN_HOURS = 2;
 var AGE_HOT_HOURS = 6;
 var rptBranch = 'All';
 var rptCategory = 'All';
-var rptItem = 'All';
+var rptItems = []; // selected item names; empty = all items
+var rptItemOpen = false, rptItemSearch = '';
 var rptMonth = 'All';
 var expandedOrders = {};
 
@@ -3519,7 +3520,7 @@ function buildOverview(){
   var scopeOpts=[['All','All orders'],['Active','Active only'],['Archived','Archived only']].map(function(x){return '<option value="'+x[0]+'"'+(rptScope===x[0]?' selected':'')+'>'+x[1]+'</option>';}).join('');
   var branchOpts='<option value="All">All Branches</option>'+DB.branches.map(function(b){return '<option value="'+esc(b.id)+'"'+(rptBranch===b.id?' selected':'')+'>'+esc(b.name)+'</option>';}).join('');
   var catOpts='<option value="All">All Categories</option>'+catNames.map(function(c){return '<option value="'+esc(c)+'"'+(rptCategory===c?' selected':'')+'>'+esc(c)+'</option>';}).join('');
-  var itemOpts='<option value="All">All Items</option>'+itemNames.map(function(n){return '<option value="'+esc(n)+'"'+(rptItem===n?' selected':'')+'>'+esc(n)+'</option>';}).join('');
+  var itemOpts=buildItemMultiSelect(itemNames);
   var monthOpts='<option value="All">All Months</option>'+monthKeys.map(function(k){return '<option value="'+k+'"'+(rptMonth===k?' selected':'')+'>'+monthLabel(k)+'</option>';}).join('');
 
   var itemRows=itemRowsAll.filter(rptRowMatch);
@@ -3570,11 +3571,12 @@ function buildOverview(){
 
   return '<div class="card">'
       +'<div class="card-head"><span class="card-title">Report Filters</span><button class="btn btn-outline" onclick="resetRptFilters()">↺ Reset</button></div>'
+      +buildRptMonthDelete()
       +'<div class="rpt-filters">'
         +'<div class="field" style="margin-bottom:0"><label>Orders</label><select class="fselect" onchange="rptScope=this.value;renderAdmin()">'+scopeOpts+'</select></div>'
         +'<div class="field" style="margin-bottom:0"><label>Branch</label><select class="fselect" onchange="rptBranch=this.value;renderAdmin()">'+branchOpts+'</select></div>'
         +'<div class="field" style="margin-bottom:0"><label>Category</label><select class="fselect" onchange="rptCategory=this.value;renderAdmin()">'+catOpts+'</select></div>'
-        +'<div class="field" style="margin-bottom:0"><label>Item</label><select class="fselect" onchange="rptItem=this.value;renderAdmin()">'+itemOpts+'</select></div>'
+        +'<div class="field" style="margin-bottom:0"><label>Item</label>'+itemOpts+'</div>'
         +'<div class="field" style="margin-bottom:0"><label>Month</label><select class="fselect" onchange="rptMonth=this.value;renderAdmin()">'+monthOpts+'</select></div>'
       +'</div>'
     +'</div>'
@@ -3615,10 +3617,107 @@ function buildOverview(){
         : '<div class="empty-box"><div class="em">📄</div>No requests match this filter.</div>')
     +'</div>';
 }
+/* ── FULL ITEM REPORT: MONTHLY DELETE ──
+   Deletes ALL orders of the chosen month (any status, active or
+   archived) — optionally only for the branch picked in the report filter. */
+var rptDelMonth='';
+function rptDelTargets(){
+  return DB.orders.filter(function(o){
+    return monthKey(o.ts)===rptDelMonth;
+  });
+}
+function buildRptMonthDelete(){
+  var keys=uniqueSorted(DB.orders.map(function(o){return monthKey(o.ts);})).sort().reverse();
+  if(!keys.length)return '';
+  if(keys.indexOf(rptDelMonth)<0)rptDelMonth=keys[0];
+  var opts=keys.map(function(k){return '<option value="'+k+'"'+(rptDelMonth===k?' selected':'')+'>'+monthLabel(k)+'</option>';}).join('');
+  var b=null;
+  return '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 14px;padding:12px;border:1px dashed var(--danger);border-radius:12px">'
+    +'<span style="font-weight:600">🗑 Monthly Delete</span>'
+    +'<select class="fselect" style="flex:1;min-width:160px" onchange="rptDelMonth=this.value">'+opts+'</select>'
+    +'<button class="btn btn-outline" onclick="exportRptMonthCsv()">⬇ Download first</button>'
+    +'<button class="btn btn-danger" onclick="confirmDeleteRptMonth()">🗑 Delete month</button>'
+    +'<div class="card-note" style="flex-basis:100%">Select a month and press Delete — <b>everything</b> in that month is removed (all branches, all items, every status incl. Archived). Report filters do not limit this. This cannot be undone.</div>'
+    +'</div>';
+}
+function exportRptMonthCsv(){
+  var list=rptDelTargets();
+  if(!list.length){toast('Nothing to export','No orders in that month.','error');return;}
+  var rows=[['Order ID','Branch','Category','Item','Ordered Qty','Received Qty','Difference','Unit','Priority','Status','Archived','Date']];
+  list.forEach(function(o){
+    var b=getBranch(o.branchId);
+    (o.items||[]).forEach(function(it){
+      rows.push([o.id, b?b.name:'', it.catName||'—', it.name, it.qty, (it.receivedQty!==undefined&&it.receivedQty!==null?it.receivedQty:''), receivedDiff(it)||'', it.unit||'', it.priority, o.status, o.archived?'Yes':'No', fmtDate(o.ts)]);
+    });
+  });
+  downloadCsv(rows, 'windmill_report_'+rptDelMonth+'.csv');
+  toast('Exported',monthLabel(rptDelMonth)+' downloaded as CSV','success');
+}
+function confirmDeleteRptMonth(){
+  var list=rptDelTargets();
+  if(!list.length){toast('Nothing to delete','No orders in that month.','error');return;}
+  var key=rptDelMonth;
+  document.getElementById('confirmMsg').textContent='⚠ Permanently delete ALL '+list.length+' order'+(list.length!==1?'s':'')+' from '+monthLabel(key)+' (all branches) — including Pending / Processing / Sent / Received orders? This cannot be undone. Tip: press "Download first" to keep a copy.';
+  var btn=document.getElementById('confirmBtn');
+  btn.textContent='🗑 Delete '+list.length+' order'+(list.length!==1?'s':'');
+  btn.className='btn btn-danger btn-block';
+  btn.onclick=function(){
+    var ids={};
+    DB.orders.forEach(function(o){
+      if(monthKey(o.ts)===key)ids[o.id]=true;
+    });
+    var n=Object.keys(ids).length;
+    DB.orders=DB.orders.filter(function(o){return !ids[o.id];});
+    Object.keys(ids).forEach(function(id){delete ccSelectedIds[id];});
+    saveDB(DB);
+    closeModal('confirmModal');
+    renderAdmin();
+    toast('Deleted', n+' order'+(n!==1?'s':'')+' from '+monthLabel(key)+' removed','');
+  };
+  openModal('confirmModal');
+}
+/* ── ITEM FILTER: tick-box multi-select ── */
+function buildItemMultiSelect(itemNames){
+  // drop selections that no longer exist
+  rptItems=rptItems.filter(function(n){return itemNames.indexOf(n)>=0;});
+  var label=!rptItems.length?'All Items':(rptItems.length===1?rptItems[0]:rptItems.length+' items selected');
+  var q=rptItemSearch.toLowerCase();
+  var list=itemNames.filter(function(n){return !q||n.toLowerCase().indexOf(q)>=0;});
+  var rows=list.map(function(n){
+    var on=rptItems.indexOf(n)>=0;
+    return '<label style="display:flex;align-items:center;gap:8px;padding:6px 8px;cursor:pointer;font-size:13.5px;border-radius:8px"><input type="checkbox" '+(on?'checked ':'')+'onchange="toggleRptItem('+jsa(n)+')"> <span>'+esc(n)+'</span></label>';
+  }).join('')||'<div style="padding:8px;color:var(--muted);font-size:13px">No items found</div>';
+  return '<div style="position:relative">'
+    +'<button type="button" class="fselect" style="text-align:left;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" onclick="rptItemOpen=!rptItemOpen;renderAdmin()">'+esc(label)+' ▾</button>'
+    +(rptItemOpen?'<div style="position:absolute;z-index:30;top:calc(100% + 4px);left:0;min-width:260px;max-width:90vw;background:#fff;border:1px solid var(--line2);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.15);padding:8px">'
+      +'<input class="finput" id="rptItemSearchInp" placeholder="Search items…" value="'+esc(rptItemSearch)+'" oninput="rptItemSearchInput(this.value)" style="margin-bottom:6px">'
+      +'<div style="display:flex;gap:6px;margin-bottom:6px"><button type="button" class="btn btn-outline" style="flex:1;padding:6px" onclick="rptItemsSelectShown()">✔ Select shown</button><button type="button" class="btn btn-outline" style="flex:1;padding:6px" onclick="rptItems=[];renderAdmin()">✖ Clear</button></div>'
+      +'<div style="max-height:260px;overflow-y:auto">'+rows+'</div>'
+      +'<button type="button" class="btn btn-teal btn-block" style="margin-top:8px" onclick="rptItemOpen=false;renderAdmin()">Done</button>'
+    +'</div>':'')
+  +'</div>';
+}
+function toggleRptItem(n){
+  var i=rptItems.indexOf(n);
+  if(i>=0)rptItems.splice(i,1); else rptItems.push(n);
+  renderAdmin();
+}
+function rptItemSearchInput(v){
+  rptItemSearch=v; renderAdmin();
+  var inp=document.getElementById('rptItemSearchInp');
+  if(inp){inp.focus();var l=inp.value.length;inp.setSelectionRange(l,l);}
+}
+function rptItemsSelectShown(){
+  var q=rptItemSearch.toLowerCase(), seen={};
+  DB.orders.forEach(function(o){(o.items||[]).forEach(function(it){
+    if(it.name && (!q||it.name.toLowerCase().indexOf(q)>=0) && !seen[it.name]){seen[it.name]=true; if(rptItems.indexOf(it.name)<0)rptItems.push(it.name);}
+  });});
+  renderAdmin();
+}
 function rptRowMatch(r){
   if(rptBranch!=='All' && r.branchId!==rptBranch)return false;
   if(rptCategory!=='All' && r.cat!==rptCategory)return false;
-  if(rptItem!=='All' && r.name!==rptItem)return false;
+  if(rptItems.length && rptItems.indexOf(r.name)<0)return false;
   if(rptMonth!=='All' && r.mkey!==rptMonth)return false;
   return true;
 }
@@ -3629,7 +3728,7 @@ function buildTrendsReport(itemRows, itemRowsAll){
   var trendRows=itemRowsAll.filter(function(r){
     if(rptBranch!=='All' && r.branchId!==rptBranch)return false;
     if(rptCategory!=='All' && r.cat!==rptCategory)return false;
-    if(rptItem!=='All' && r.name!==rptItem)return false;
+    if(rptItems.length && rptItems.indexOf(r.name)<0)return false;
     return true;
   });
   var byMonth={};
@@ -3729,7 +3828,7 @@ function buildItemsByCategoryReport(itemRows){
 }
 
 function resetRptFilters(){
-  rptScope='All';rptBranch='All';rptCategory='All';rptItem='All';rptMonth='All';
+  rptScope='All';rptBranch='All';rptCategory='All';rptItems=[];rptItemOpen=false;rptItemSearch='';rptMonth='All';
   renderAdmin();
 }
 
