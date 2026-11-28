@@ -1,10 +1,10 @@
 /* Windmill Orders — service worker
    Makes the dashboard installable and lets it open without signal.
    Order data itself always comes live from Firebase (never cached here). */
-const CACHE = 'windmill-orders-v14';
+const CACHE = 'windmill-orders-v15';
 const SHELL = ['./', './index.html', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png', './icons/favicon-64.png',
-  './icons/logo.png', './icons/logo-light.png', './icons/logo-mark.png'];
+  ];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
