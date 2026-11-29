@@ -14,7 +14,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="application-name" content="Windmill Orders">
 <title>Windmill Cafe — Dispatch</title>
-<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600&family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600&family=Cormorant+Garamond:wght@500;600;700&family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
 :root{
   --ink:#1c2b3a; --ink2:#3a5169; --muted:#6b7a72;
@@ -1196,6 +1196,87 @@ img,svg,video{max-width:100%;}
 .lg-pw{padding:0 8px 0 16px!important}
 .lg-pw button.pwt{width:auto;height:36px;padding:0 12px;border-radius:10px;font:700 11px/1 'Manrope','Inter',sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#A8782E;background:transparent;transition:background .2s,color .2s}
 .lg-pw button.pwt:hover,.lg-pw button.pwt:active{background:#F6EEDF;color:#7A4E0E}
+
+/* ===== Demo A — Ivory & Gold ===== */
+:root{
+  --esp:#17130F; --esp2:#221C16; --esp3:#30281F;
+  --cream:#F7F2EA; --card:#FFFDF9; --paper:#F7F2EA; --paper2:#EFE7DA; --surface:#FFFDF9;
+  --line:#EADFCB; --line2:#DCCDB2;
+  --amber:#C9A063; --amber2:#A8782E; --gold:#A8782E; --gold-bg:#F7EEDD; --gold-line:#E4CC9E;
+  --ink:#17130F; --ink2:#4E4439; --muted:#8A7E6E;
+  --gg:linear-gradient(135deg,#E6C987 0%,#C9A063 45%,#A8782E 100%);
+  --shadow:0 1px 0 rgba(255,255,255,.8) inset,0 1px 2px rgba(60,40,10,.05),0 14px 30px -18px rgba(90,60,20,.35);
+}
+body{background:radial-gradient(120% 60% at 50% 0%,#FBF7F0 0%,#F4EDE2 100%) fixed;}
+.serif,.greet,.track-title,.lg-card h1,.sec-t,.ld-word,.lg-word,.brand-title,.pg-head h1{font-family:'Cormorant Garamond','Fraunces',serif!important;letter-spacing:.01em}
+
+/* loading */
+#loading-screen{background:radial-gradient(70% 45% at 50% 40%,#F1E2C6 0%,#F8F3EA 55%,#F3ECE1 100%)!important}
+#loading-screen .ld-frame{border-color:rgba(168,120,46,.25)!important}
+#loading-screen .ld-mark{filter:brightness(0) saturate(100%) invert(52%) sepia(40%) saturate(700%) hue-rotate(2deg) brightness(.92)!important;width:92px!important;height:auto!important}
+#loading-screen .ld-word{color:#17130F!important;font-weight:600!important;letter-spacing:.32em!important}
+#loading-screen .ld-sub{color:#A8782E!important}
+#loading-screen .ld-sub i{background:linear-gradient(90deg,transparent,#C9A063)!important}
+#loading-screen .ld-sub i:last-child{background:linear-gradient(270deg,transparent,#C9A063)!important}
+#loading-screen .load-msg{color:#8A7E6E!important;letter-spacing:.2em;text-transform:uppercase;font-size:11px!important}
+#loading-screen .ld-line{background:rgba(168,120,46,.15)!important}
+#loading-screen .ld-line span{background:var(--gg)!important}
+#loading-screen .ld-foot{color:rgba(168,120,46,.55)!important}
+#loading-screen .ld-cred{color:#8A7E6E!important}
+#loading-screen .ld-cred .wsig{color:#A8782E!important}
+#loading-screen .cpy{color:#A0937F!important}
+
+/* login */
+.lg{background:radial-gradient(90% 50% at 50% 0%,#F1E2C6 0%,#F8F3EA 60%,#F3ECE1 100%)!important;color:#17130F}
+.lg-logo-mark{filter:brightness(0) saturate(100%) invert(52%) sepia(40%) saturate(700%) hue-rotate(2deg) brightness(.92)}
+.lg-word{color:#17130F!important}
+.lg-mark{color:#A8782E!important}
+.lg-mark i{background:#C9A063!important}
+.lg-card{background:#FFFDF9!important;border:1px solid #EADFCB;box-shadow:0 30px 60px -36px rgba(90,60,20,.45),0 0 0 6px rgba(255,255,255,.5)!important}
+.lg-card h1{font-weight:600!important;font-size:34px!important}
+.lg-tabs{background:#F3EBDD!important}
+.lg-tabs .on{background:#17130F!important;color:#F3E3C3!important}
+.lg-sel,.lg-pw{border-color:#E4D6BE!important;background:#FFFEFB!important}
+.lg-av{background:var(--gg)!important;color:#17130F!important}
+.lg-go{background:var(--gg)!important;color:#17130F!important;letter-spacing:.04em;box-shadow:0 14px 26px -14px rgba(168,120,46,.9),inset 0 1px 0 rgba(255,255,255,.5)}
+.lg-foot{color:#8A7E6E!important}
+.lg-cred span,.lg-cred .cpy{color:#8A7E6E!important}
+
+/* top bar / hero */
+.topbar{background:#17130F!important;border-bottom:1px solid rgba(201,160,99,.25)}
+.brand-title{font-size:21px!important;font-weight:600!important;color:#F6EEDD!important}
+.br-hero{background:linear-gradient(180deg,#17130F 0%,#211A13 100%)!important;border-bottom:1px solid rgba(201,160,99,.3)}
+.track-title{font-size:25px!important;font-weight:600!important}
+.hc{background:rgba(201,160,99,.08)!important;border:1px solid rgba(201,160,99,.2)}
+.hc b,.hc strong{color:#E6C987}
+.tl .on,.tl .d.on{background:var(--gg)!important}
+
+/* cards */
+.card,.ticket,.again-card,.kpi,.cc-order{border:1px solid var(--line)!important;box-shadow:var(--shadow)!important}
+.ticket{border-radius:18px!important}
+.ticket-id,.tk-id{color:#17130F}
+.sec-t{font-size:22px!important;font-weight:600!important}
+.pill{border-radius:999px!important;border-color:#E4D6BE!important}
+.pill.on,.pill.active{background:#17130F!important;color:#F3E3C3!important;border-color:#17130F!important}
+.btn-amber,.fab{background:var(--gg)!important;color:#17130F!important;box-shadow:0 14px 26px -14px rgba(168,120,46,.9),inset 0 1px 0 rgba(255,255,255,.45)!important}
+.btn-teal{background:#17130F!important;color:#F3E3C3!important}
+#bnav{background:rgba(255,253,249,.92)!important;backdrop-filter:blur(14px);border-top:1px solid #EADFCB!important}
+#bnav .active,#bnav .on{color:#A8782E!important}
+
+/* admin */
+#rail{background:linear-gradient(180deg,#17130F,#120F0C)!important;border-right:1px solid rgba(201,160,99,.22)}
+.rail-btn.on{background:rgba(201,160,99,.14)!important;color:#E6C987!important}
+.greet{font-size:36px!important;font-weight:600!important}
+.kpi .v b{font-family:"Cormorant Garamond",serif!important;font-weight:600!important;font-size:40px!important}
+.bch.on,.bch.active{background:#17130F!important;color:#F3E3C3!important}
+.seg .on{background:#FFFDF9!important}
+.jt.on,.col-jump .on{background:#17130F!important}
+.notif-btn{background:var(--gg)!important}
+.kpi .v span{font-family:'Manrope',sans-serif!important;font-size:12px!important;font-weight:600!important}
+.lg-word{letter-spacing:.3em!important;font-weight:600!important}
+.col-jump button.on{background:#17130F!important}
+.col-jump button.on .jn{color:#E6C987!important}
+.bav,.lg-av{background:#17130F!important;color:#E6C987!important}
 </style>
 </head>
 <body>
