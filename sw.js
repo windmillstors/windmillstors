@@ -1,16 +1,18 @@
-/* Windmill Orders — service worker
+/* Windmill Stock — service worker
    Makes the dashboard installable and lets it open without signal.
-   Order data itself always comes live from Firebase (never cached here). */
-const CACHE = 'windmill-orders-v15';
+   Stock data itself always comes live from Firebase (never cached here).
+   Several Windmill apps share windmillinvoice.github.io (and so share one cache store),
+   so this app only ever deletes its OWN old caches (names starting with PREFIX). */
+const PREFIX = 'beans-stock-';
+const CACHE = PREFIX + 'v4';
 const SHELL = ['./', './index.html', './manifest.webmanifest',
-  './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png', './icons/favicon-64.png',
-  ];
+  './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png', './icons/favicon-64.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith(PREFIX) && k !== CACHE).map(k => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 self.addEventListener('fetch', e => {
@@ -26,5 +28,5 @@ self.addEventListener('fetch', e => {
   e.respondWith(fetch(req).then(res => {
     if (res && (res.ok || res.type === 'opaque')) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
     return res;
-  }).catch(() => caches.match(req).then(r => r || (req.mode === 'navigate' ? caches.match('./index.html') : undefined))));
+  }).catch(() => caches.open(CACHE).then(c => c.match(req)).then(r => r || (req.mode === 'navigate' ? caches.open(CACHE).then(c => c.match('./index.html')) : undefined))));
 });
