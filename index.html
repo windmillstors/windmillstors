@@ -1625,7 +1625,7 @@ function loadDB(){
    2) the realtime listener further down skips applying an incoming
       server snapshot while we still have an unconfirmed write pending,
       so a slightly-stale echo can't stomp on a change we just made. */
-var APP_VERSION = 5; // bump when a new version must replace all open copies
+var APP_VERSION = 6; // bump when a new version must replace all open copies (6: separate archive store)
 var pendingWrites = 0;
 /* FIX (lost/deleted orders): the old saveDB did fbRootRef.set(wholeDB),
    so any device holding a slightly out-of-date copy (e.g. admin's phone
@@ -1633,11 +1633,77 @@ var pendingWrites = 0;
    orders when it saved. Now we only send what THIS device changed,
    and orders are merged by id inside a Firebase transaction, so
    concurrent saves from different branches can never erase each other. */
-var serverBase = null; // last data we know the server had (deep copy)
+var serverBase = null; // last data we know the server had (deep copy) — main list only
+
+/* ══ ARCHIVE STORE ══
+   Archived orders live in windmillArchive/<orderId>, outside "windmill",
+   so they are NOT downloaded on every change. They load only when needed
+   (Archive tab, Reports, Backup, a branch's Received / Cancelled list). */
+var archRef = firebase.database().ref('windmillArchive');
+var ARCH = {ok:true, denied:false, loaded:false, loading:null, data:{}};
+var archMerged = {};     // ids of orders in DB.orders that came from the archive store
+function isPermErr(e){ return !!e && (e.code==='PERMISSION_DENIED' || /permission/i.test(String(e.message||e))); }
+function normOrder(o){
+  o.items=o.items?(Array.isArray(o.items)?o.items:Object.keys(o.items).map(function(k){return o.items[k];})).filter(Boolean):[];
+  if(!o.status)o.status='Pending';
+  if(o.archived==null)o.archived=false;
+  if(o.archived && o.archivedAt==null)o.archivedAt=Date.now();
+  return o;
+}
+/* add the archived orders to DB.orders (an order in the main list always wins) */
+function mergeArchive(){
+  if(!ARCH.loaded) return;
+  var list=(DB.orders||[]).filter(function(o){ return !archMerged[o.id]; }), have={};
+  list.forEach(function(o){ have[o.id]=true; });
+  archMerged={};
+  Object.keys(ARCH.data).forEach(function(id){
+    if(have[id]) return;
+    list.push(deepCopy(ARCH.data[id])); archMerged[id]=true;
+  });
+  DB.orders=list;
+}
+var _archWarned=false;
+function archDenied(){
+  if(_archWarned || !session || session.role!=='admin') return;
+  _archWarned=true;
+  toast('Firebase rules need one update','Archive still works the old way. Open Branches → Security, copy the rules and Publish them again.','error');
+}
+function ensureArchive(){
+  if(ARCH.loaded || !ARCH.ok) return Promise.resolve();
+  if(ARCH.loading) return ARCH.loading;
+  ARCH.loading=new Promise(function(resolve){
+    var first=true;
+    archRef.on('value', function(snap){
+      var v=snap.val()||{}, data={};
+      Object.keys(v).forEach(function(k){ var o=v[k]; if(o && o.id){ normOrder(o); o.archived=true; data[o.id]=o; } });
+      ARCH.data=data; ARCH.loaded=true;
+      mergeArchive();
+      lastOrderSnapshot=snapshotOrders();
+      if(first){ first=false; resolve(); }
+      if(session) renderRoot();
+    }, function(err){
+      ARCH.loading=null;
+      if(session && isPermErr(err)){ ARCH.ok=false; ARCH.denied=true; archDenied(); if(session) renderRoot(); }
+      resolve();
+    });
+  });
+  return ARCH.loading;
+}
+function resetArchive(){
+  try{ archRef.off(); }catch(e){}
+  ARCH.loaded=false; ARCH.loading=null; ARCH.data={};
+  DB.orders=(DB.orders||[]).filter(function(o){ return !archMerged[o.id]; });
+  archMerged={};
+}
 /* FIX: if the phone's storage is full the cache write used to fail
-   silently; now it retries without archived orders. */
+   silently; now it retries without archived orders.
+   (Orders from the archive store are never put in the cache.) */
 function writeCache(d){
-  try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(d)); return; }catch(e){}
+  try{
+    var c={}; Object.keys(d).forEach(function(k){ c[k]=d[k]; });
+    c.orders=(d.orders||[]).filter(function(o){ return o && !archMerged[o.id]; });
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(c)); return;
+  }catch(e){}
   try{
     var slim={}; Object.keys(d).forEach(function(k){slim[k]=d[k];});
     slim.orders=(d.orders||[]).filter(function(o){return !o.archived;});
@@ -1706,6 +1772,7 @@ function stampTimes(d, base){
   toOrderArray(base&&base.orders).forEach(function(o){ if(o&&o.id) was[o.id]=o.status||'Pending'; });
   (d.orders||[]).forEach(function(o){
     if(!o||!o.id)return;
+    if(o.archived && was[o.id]===undefined)return;   // already-archived order: leave it as it is
     var st=o.status||'Pending';
     if(was[o.id]===st && o.times)return;
     o.times=o.times||{};
@@ -1718,15 +1785,40 @@ function saveDB(d, onFail){
   writeCache(d);
   var base = serverBase || {};
   stampTimes(d, base);
-  var baseOrders={}; toOrderArray(base.orders).forEach(function(o){baseOrders[o.id]=stableStr(o);});
-  var curOrders={}; (d.orders||[]).forEach(function(o){ if(o&&o.id)curOrders[o.id]=o; });
-  var baseObjs={}; toOrderArray(base.orders).forEach(function(o){baseObjs[o.id]=o;});
+  var baseOrders={}, baseObjs={};
+  toOrderArray(base.orders).forEach(function(o){ baseOrders[o.id]=stableStr(o); baseObjs[o.id]=o; });
+  /* ARCHIVE STORE (speed fix): archived orders are kept in windmillArchive/<id>,
+     so the main list that every device downloads on each change stays small.
+     If the database rules don't allow it yet, ARCH.ok is false and everything
+     works the old way (archived orders stay in the main list). */
+  var archOn=ARCH.ok, archBefore=ARCH.data, archSet={}, archDelIds={}, curAll={};
+  (d.orders||[]).forEach(function(o){ if(o&&o.id) curAll[o.id]=o; });
+  var isAdminSess=!!(session && session.role==='admin');
+  function goesToArchive(o){
+    if(!archOn || !o.archived) return false;
+    if(archMerged[o.id]) return true;                          // already in the archive store
+    var b=baseObjs[o.id];
+    // an old archived order still in the main list: only Main Branch moves those
+    if(b && b.archived && stableStr(b)===stableStr(o) && !isAdminSess) return false;
+    return true;
+  }
+  var curOrders={};
+  Object.keys(curAll).forEach(function(id){
+    var o=curAll[id];
+    if(goesToArchive(o)){
+      if(!archBefore[id] || stableStr(archBefore[id])!==stableStr(o)) archSet[id]=deepCopy(o);
+    }else curOrders[id]=o;
+  });
+  // only orders this device took FROM the archive can be removed from it (deleted or restored)
+  if(archOn) Object.keys(archMerged).forEach(function(id){ var o=curAll[id]; if(!o || !o.archived) archDelIds[id]=true; });
+  var hasArchSet=Object.keys(archSet).length>0, hasArchDel=Object.keys(archDelIds).length>0;
+
   var upserts={}, fieldChanges={}, removals={}, hasOrderChange=false;
   Object.keys(curOrders).forEach(function(id){
     if(baseOrders[id]===stableStr(curOrders[id]))return;
     hasOrderChange=true;
     var full=deepCopy(curOrders[id]);
-    if(!(id in baseOrders)){ upserts[id]=full; return; } // brand-new order
+    if(!(id in baseOrders)){ upserts[id]=full; return; } // brand-new order (or restored from the archive)
     // existing order: only send the fields THIS device changed, so a
     // change made on another device at the same time is not wiped out
     var old=baseObjs[id], ch={};
@@ -1736,7 +1828,7 @@ function saveDB(d, onFail){
     fieldChanges[id]=ch;
   });
   Object.keys(baseOrders).forEach(function(id){
-    if(!(id in curOrders)){ removals[id]=true; hasOrderChange=true; }
+    if(!(id in curOrders)){ removals[id]=true; hasOrderChange=true; }   // deleted, or moved to the archive
   });
   var otherUpdates={}, hasOther=false, listJobs=[];
   Object.keys(d).forEach(function(k){
@@ -1756,57 +1848,89 @@ function saveDB(d, onFail){
     var dir=buildDirectory(d);
     if(stableStr(dir)!==stableStr(base.directory)){ otherUpdates.directory=dir; hasOther=true; d.directory=deepCopy(dir); }
   }
+  if(!hasOther && !listJobs.length && !hasOrderChange && !hasArchSet && !hasArchDel) return Promise.resolve();
+
+  var myBase=base;
   serverBase = deepCopy(d);
-  var jobs=[], conflicts=[];
-  if(hasOther) jobs.push(fbRootRef.update(otherUpdates));
-  listJobs.forEach(function(run){ jobs.push(run()); });
-  if(hasOrderChange){
-    jobs.push(fbRootRef.child('orders').transaction(function(cur){
-      conflicts=[];
-      var list=toOrderArray(cur).filter(function(o){
-        if(!removals[o.id])return true;
-        // FIX: don't delete an order whose status changed on another device meanwhile
-        var was=baseObjs[o.id]?(baseObjs[o.id].status||'Pending'):undefined;
-        if(was!==undefined && (o.status||'Pending')!==was){ conflicts.push(o.id); return true; }
-        return false;
-      });
-      var seen={};
-      list=list.map(function(o){
-        if(seen[o.id])return o; seen[o.id]=true;
-        if(fieldChanges[o.id]){
-          /* FIX (race): if another device changed this order's status
-             since we last saw it (e.g. branch marked Received while admin
-             was editing), our change is NOT applied on top of it. */
-          var was=baseObjs[o.id]?(baseObjs[o.id].status||'Pending'):undefined;
-          if(was!==undefined && (o.status||'Pending')!==was){ conflicts.push(o.id); return o; }
-          var m=deepCopy(o), ch=fieldChanges[o.id];
-          Object.keys(ch).forEach(function(k){ if(ch[k]===null)delete m[k]; else m[k]=ch[k]; });
-          return m;
-        }
-        return o;
-      });
-      // new orders are added (never overwriting an existing one with the same id);
-      // edited orders that another device deleted meanwhile are NOT brought back
-      // FIX: a split whose original order hit a conflict must not create its new half
-      var badRoots={};
-      conflicts.forEach(function(cid){ var c=curOrders[cid]; if(c&&c.rootId)badRoots[c.rootId]=true; });
-      Object.keys(upserts).forEach(function(id){
-        if(seen[id])return;
-        if(upserts[id].rootId && badRoots[upserts[id].rootId]){ conflicts.push(id); return; }
-        list.push(upserts[id]);
-      });
-      return list;
-    }));
+  serverBase.orders = Object.keys(curOrders).map(function(id){ return deepCopy(curOrders[id]); }); // main list only
+  var myServerBase=serverBase;
+  if(hasArchSet || hasArchDel){
+    var after={}; Object.keys(archBefore).forEach(function(k){ after[k]=archBefore[k]; });
+    Object.keys(archSet).forEach(function(k){ after[k]=deepCopy(archSet[k]); archMerged[k]=true; });
+    Object.keys(archDelIds).forEach(function(k){ delete after[k]; });
+    ARCH.data=after;
   }
-  if(!jobs.length) return Promise.resolve();
+  var conflicts=[], fellBack=false;
+  function mainJobs(){
+    var jobs=[];
+    if(hasOther) jobs.push(fbRootRef.update(otherUpdates));
+    listJobs.forEach(function(run){ jobs.push(run()); });
+    if(hasOrderChange){
+      jobs.push(fbRootRef.child('orders').transaction(function(cur){
+        conflicts=[];
+        var list=toOrderArray(cur).filter(function(o){
+          if(!removals[o.id])return true;
+          // FIX: don't delete / archive an order whose status changed on another device meanwhile
+          var was=baseObjs[o.id]?(baseObjs[o.id].status||'Pending'):undefined;
+          if(was!==undefined && (o.status||'Pending')!==was){ conflicts.push(o.id); return true; }
+          return false;
+        });
+        var seen={};
+        list=list.map(function(o){
+          if(seen[o.id])return o; seen[o.id]=true;
+          if(fieldChanges[o.id]){
+            /* FIX (race): if another device changed this order's status
+               since we last saw it (e.g. branch marked Received while admin
+               was editing), our change is NOT applied on top of it. */
+            var was=baseObjs[o.id]?(baseObjs[o.id].status||'Pending'):undefined;
+            if(was!==undefined && (o.status||'Pending')!==was){ conflicts.push(o.id); return o; }
+            var m=deepCopy(o), ch=fieldChanges[o.id];
+            Object.keys(ch).forEach(function(k){ if(ch[k]===null)delete m[k]; else m[k]=ch[k]; });
+            return m;
+          }
+          return o;
+        });
+        // new orders are added (never overwriting an existing one with the same id);
+        // edited orders that another device deleted meanwhile are NOT brought back
+        // FIX: a split whose original order hit a conflict must not create its new half
+        var badRoots={};
+        conflicts.forEach(function(cid){ var c=curOrders[cid]||curAll[cid]; if(c&&c.rootId)badRoots[c.rootId]=true; });
+        Object.keys(upserts).forEach(function(id){
+          if(seen[id])return;
+          if(upserts[id].rootId && badRoots[upserts[id].rootId]){ conflicts.push(id); return; }
+          list.push(upserts[id]);
+        });
+        return list;
+      }));
+    }
+    return Promise.all(jobs);
+  }
   pendingWrites++;
-  return Promise.all(jobs).then(function(res){
-    res.forEach(function(r){ if(r && r.committed===false) throw new Error('save was not committed'); });
+  /* order of steps keeps every order safe:
+     1) copy to the archive  2) change the main list  3) remove from the archive */
+  return (hasArchSet ? archRef.update(archSet) : Promise.resolve()).then(mainJobs, function(e){
+    if(!isPermErr(e)) throw e;
+    // the database rules don't allow the archive yet → use the old way for now
+    fellBack=true;
+    ARCH.ok=false; ARCH.denied=true; ARCH.data=archBefore;
+    Object.keys(archSet).forEach(function(id){ if(!archBefore[id]) delete archMerged[id]; });
+    if(serverBase===myServerBase) serverBase=myBase;
+    archDenied();
+    return null;
+  }).then(function(res){
+    if(fellBack) return;
+    (res||[]).forEach(function(r){ if(r && r.committed===false) throw new Error('save was not committed'); });
+    var undo={};
+    // an order that had to stay in the main list (changed on another device) must not stay in the archive too
+    conflicts.forEach(function(id){ if(archSet[id] && !archBefore[id]) undo[id]=null; });
+    Object.keys(archDelIds).forEach(function(id){ undo[id]=null; });
     if(conflicts.length){
       toast('Not saved — changed on another device', conflicts.join(', ')+' was updated by someone else just now. Your change to it was skipped; please check it and try again.','error');
     }
+    if(Object.keys(undo).length) return archRef.update(undo);
   }).then(function(){
     pendingWrites--;
+    if(fellBack) return saveDB(d, onFail);
   },function(e){
     pendingWrites--;
     console.error('Firebase save failed', e);
@@ -2220,6 +2344,8 @@ function shareWhatsApp(id){
   window.open('https://wa.me/?text='+encodeURIComponent(orderShareText(o)),'_blank','noopener');
 }
 function downloadBackup(){
+  // make sure the archived orders are loaded, so the backup has everything
+  if(ARCH.ok && !ARCH.loaded){ toast('Preparing backup…','Loading archived orders first.',''); ensureArchive().then(function(){ if(ARCH.loaded||!ARCH.ok) downloadBackup(); }); return; }
   var data=deepCopy(DB); data.backupAt=new Date().toISOString(); data.backupApp=APP_VERSION;
   var p=bizParts(Date.now());
   var blob=new Blob([JSON.stringify(data,null,1)],{type:'application/json'});
@@ -2454,8 +2580,10 @@ function renderAdmin(){
   var app=document.getElementById('app');
   app.innerHTML='<div class="adm"><div id="adminBody"></div></div>';
   var body=document.getElementById('adminBody');
+  if(adminTab==='overview' || (adminTab==='control' && ccStatusFilter==='Archived')) ensureArchive();
+  var archWait=ARCH.ok && !ARCH.loaded;
   if(adminTab==='overview'){
-    body.innerHTML='<div class="pg-head"><div><h1>Reports</h1><div class="pg-sub">Quantities, trends and delivery issues · '+liveLabel()+'</div></div><div class="sp"></div><button class="btn btn-outline" onclick="downloadBackup()">'+ico('db')+'Download backup</button></div>'+buildOverview();
+    body.innerHTML='<div class="pg-head"><div><h1>Reports</h1><div class="pg-sub">Quantities, trends and delivery issues · '+liveLabel()+(archWait?' · <b>loading archived orders…</b>':'')+'</div></div><div class="sp"></div><button class="btn btn-outline" onclick="downloadBackup()">'+ico('db')+'Download backup</button></div>'+buildOverview();
   }else if(adminTab==='branches'){
     body.innerHTML='<div class="pg-head"><div><h1>Branches</h1><div class="pg-sub">Logins, codes and the Main Branch password</div></div></div>'+buildBranchesTab();
   }else{
@@ -2528,7 +2656,7 @@ function buildControlCenter(){
   +'</div>';
 
   var seg='<div class="seg"><button class="'+(isArchive?'':'on')+'" onclick="ccStatusFilter=\'All\';renderAdmin()">Board <em>'+scoped.filter(match).length+'</em></button>'
-    +'<button class="'+(isArchive?'on':'')+'" onclick="ccStatusFilter=\'Archived\';renderAdmin()">Archive <em>'+scopedArch.length+'</em></button></div>';
+    +'<button class="'+(isArchive?'on':'')+'" onclick="ccStatusFilter=\'Archived\';renderAdmin()">Archive <em>'+(ARCH.ok&&!ARCH.loaded?'…':scopedArch.length)+'</em></button></div>';
 
   // bulk bar
   var bulkBar='';
@@ -2545,7 +2673,9 @@ function buildControlCenter(){
   }
 
   var bodyHtml;
-  if(isArchive){
+  if(isArchive && ARCH.ok && !ARCH.loaded){
+    bodyHtml='<div class="empty-box"><div class="em">⏳</div>Loading archived orders…</div>';
+  }else if(isArchive){
     var arch=scopedArch.filter(match).sort(function(a,c){return c.ts-a.ts;});
     bodyHtml=buildMonthDeleteBox(scopedArch)
       +(arch.length?'<div class="arch-list">'+arch.map(renderOrderRow).join('')+'</div>':'<div class="empty-box"><div class="em">🗄</div>No archived orders'+(q||ccTodayOnly?' match this search':'')+'.</div>');
@@ -2861,6 +2991,7 @@ function stepQty(d){
   el.value=n?String(n):'';
 }
 function renderBranch(b){
+  if(branchFilter==='Received' || branchFilter==='Cancelled') ensureArchive();   // older ones are in the archive
   var formState=captureBranchForm(), foc=captureFocus();
   var myOrders=DB.orders.filter(function(o){return o.branchId===b.id;}).sort(function(a,c){return c.ts-a.ts;});
   var s={
@@ -3259,6 +3390,7 @@ function finishLogin(isAdmin, branchId, sessT){
   cart=[]; lgErr=false; lgOpen=false; lgShowPw=false; setLoginBusy(false);
   renderRoot();
   maybeIntroduceAlerts();
+  maybeMoveOldArchive();
   var b=isAdmin?null:getBranch(branchId);
   toast('Welcome 👋', isAdmin?'Logged in as Main Branch':'Logged in to '+(b?b.name:'your branch'),'success');
 }
@@ -3342,6 +3474,7 @@ function doLogin(){
 }
 function doLogout(){
   session=null; lgErr=false; lgOpen=false; lgShowPw=false;
+  resetArchive();
   if(authUser){ try{ fbAuth.signOut(); }catch(e){} }
   localStorage.removeItem('windmill_session');
   cart=[];
@@ -3443,14 +3576,32 @@ function onRootValue(snapshot){
   if((meta.minVersion||0)>APP_VERSION){ showOutdatedScreen(); return; }
   if((meta.minVersion||0)<APP_VERSION && !versionBumped && (!data.adminAuthEmail || (session&&session.role==='admin'))){ versionBumped=true; fbRootRef.child('appMeta').update({minVersion:APP_VERSION}).catch(function(){}); }
   DB=normalizeDB(data);
-  serverBase=deepCopy(DB);
+  serverBase=deepCopy(DB);          // main list only (no archive-store orders)
+  archMerged={};
   writeCache(DB);
+  mergeArchive();                   // add the archived orders back, if they are loaded
   var newSnap=snapshotOrders();
   if(fbInitialLoadDone) detectOrderAlerts(oldSnap,newSnap);
   fbInitialLoadDone=true;
   lastOrderSnapshot=newSnap;
   renderRoot();
   hideLoadingScreen();
+  maybeMoveOldArchive();
+}
+/* one-time move: archived orders saved by older versions are still in the
+   main list. When Main Branch is logged in, they are moved to the archive store. */
+var _moveTried=false;
+function maybeMoveOldArchive(){
+  if(_moveTried || !ARCH.ok || appOutdated || !session || session.role!=='admin' || !sessionValid(session)) return;
+  var n=(DB.orders||[]).filter(function(o){ return o.archived && !archMerged[o.id]; }).length;
+  if(!n) return;
+  _moveTried=true;
+  setTimeout(function(){
+    if(!ARCH.ok || !session || session.role!=='admin') return;
+    saveDB(DB).then(function(){
+      if(ARCH.ok) toast('Archive moved ✓', n+' archived order'+(n!==1?'s were':' was')+' moved to the separate archive. The board will load faster now.','success');
+    });
+  },1500);
 }
 /* the first read starts once Firebase knows whether this device is signed in */
 
@@ -3885,6 +4036,7 @@ function bulkArchive(){
 function openSplitOrderModal(id){
   var o=DB.orders.find(function(x){return x.id===id;});
   if(!o||o.items.length<2)return;
+  ensureArchive();   // needed to pick a batch letter that was never used (older batches may be archived)
   pendingSplitOrderId=id;
   var body=document.getElementById('splitItemsBody');
   body.innerHTML=o.items.map(function(it,idx){
@@ -3895,6 +4047,7 @@ function openSplitOrderModal(id){
 function confirmSplitOrder(){
   var o=DB.orders.find(function(x){return x.id===pendingSplitOrderId;});
   if(!o){closeModal('splitModal');return;}
+  if(ARCH.ok && !ARCH.loaded){ ensureArchive(); toast('One moment','Loading order history — press Create Split Batch again in a second.',''); return; }
   if((o.status!=='Pending'&&o.status!=='Processing')||o.archived){ closeModal('splitModal'); renderAdmin(); toast('Cannot split', o.id+' is now '+o.status+'.','error'); return; }
   if(o.items.length!==document.querySelectorAll('#splitItemsBody .split-item').length){ closeModal('splitModal'); renderAdmin(); toast('Order changed','Items of '+o.id+' changed — open Split again.','error'); return; }
   var selectedIdx=[];
@@ -4914,7 +5067,7 @@ function exportCsv(){
   toast('Exported','Report downloaded as CSV','success');
 }
 
-var SECURE_RULES="{\n  \"rules\": {\n    \"windmill\": {\n      \".read\": \"auth != null && root.child('windmill/members/' + auth.uid).exists()\",\n      \"directory\": {\n        \".read\": true,\n        \".write\": \"auth != null && root.child('windmill/members/' + auth.uid + '/role').val() === 'admin'\"\n      },\n      \"orders\": {\n        \".write\": \"auth != null && root.child('windmill/members/' + auth.uid).exists()\"\n      },\n      \"counters\": {\n        \".write\": \"auth != null && root.child('windmill/members/' + auth.uid).exists()\"\n      },\n      \"$other\": {\n        \".write\": \"auth != null && root.child('windmill/members/' + auth.uid + '/role').val() === 'admin'\"\n      }\n    }\n  }\n}";
+var SECURE_RULES="{\n  \"rules\": {\n    \"windmill\": {\n      \".read\": \"auth != null && root.child('windmill/members/' + auth.uid).exists()\",\n      \"directory\": {\n        \".read\": true,\n        \".write\": \"auth != null && root.child('windmill/members/' + auth.uid + '/role').val() === 'admin'\"\n      },\n      \"orders\": {\n        \".write\": \"auth != null && root.child('windmill/members/' + auth.uid).exists()\"\n      },\n      \"counters\": {\n        \".write\": \"auth != null && root.child('windmill/members/' + auth.uid).exists()\"\n      },\n      \"$other\": {\n        \".write\": \"auth != null && root.child('windmill/members/' + auth.uid + '/role').val() === 'admin'\"\n      }\n    },\n    \"windmillArchive\": {\n      \".read\": \"auth != null && root.child('windmill/members/' + auth.uid).exists()\",\n      \".write\": \"auth != null && root.child('windmill/members/' + auth.uid).exists()\"\n    }\n  }\n}";
 var dbLockState='unknown';   /* open | locked — checked with a signed-out connection */
 var _probe=null;
 function checkDbLock(){
@@ -4944,7 +5097,13 @@ function buildSecurityCard(){
   }
   var waiting=DB.branches.filter(function(b){return !b.authEmail;});
   var allDone=done===total;
-  return '<div class="card sec-card">'+head
+  /* the database is locked with the OLD rules → the new archive is blocked */
+  var archWarn=ARCH.denied
+    ? '<div class="sec-step"><span class="n" style="background:var(--danger-bg);color:var(--danger)">!</span><div><b>One rules update needed.</b> The new faster Archive needs one more rule. Copy the rules below → Firebase console → <b>Realtime Database → Rules</b> → replace everything → <b>Publish</b>. Then reload this page.'
+      +'<textarea class="finput sec-rules" id="rulesText2" readonly rows="7">'+esc(SECURE_RULES)+'</textarea>'
+      +'<button class="btn btn-teal" onclick="copyRules()">📋 Copy rules</button></div></div>'
+    : '';
+  return '<div class="card sec-card">'+head+archWarn
     +step(1,'Main Branch secure sign-in is on.',true)
     +step(2,'Branches secured: <b>'+done+' of '+total+'</b>.'+(allDone?'':' Each branch is secured the next time it logs in — or press <b>Edit</b> on a branch and set a new password (works straight away).'
       +'<div class="sec-wait">Waiting: '+waiting.map(function(b){return esc(b.name);}).join(', ')+'</div>'),allDone)
