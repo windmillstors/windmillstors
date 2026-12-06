@@ -2011,15 +2011,30 @@ function makeSecureAccount(isAdmin, branchId, pw, onMain){
     DB.members=DB.members||{}; Object.keys(upd).forEach(function(k){ var id=k.split('/')[1]; if(upd[k]) DB.members[id]=upd[k]; else delete DB.members[id]; });
     if(isAdmin){ DB.adminAuthEmail=email; upd.adminAuthEmail=email; }
     else{
-      var i=DB.branches.findIndex(function(b){return b.id===branchId;});
-      if(i!==-1){ DB.branches[i].authEmail=email; upd['branches/'+i+'/authEmail']=email; }
+      var br=getBranch(branchId);
+      if(br) br.authEmail=email;
     }
     DB.directory=buildDirectory(DB); upd.directory=DB.directory;
     if(serverBase){ serverBase.members=deepCopy(DB.members); serverBase.adminAuthEmail=DB.adminAuthEmail; serverBase.branches=deepCopy(DB.branches); serverBase.directory=deepCopy(DB.directory); }
-    return fbRootRef.update(upd).then(function(){ if(!onMain) return auth.signOut(); });
+    return fbRootRef.update(upd).then(function(){
+      // FIX: saved by branch id (not list position), so a branch added / deleted
+      // on another device at the same moment can't get this login by mistake
+      if(!isAdmin) return updateBranchFields(branchId, {authEmail:email});
+    }).then(function(){ if(!onMain) return auth.signOut(); });
   });
 }
 function membersOk(){ return authUser && DB.members && DB.members[authUser.uid]; }
+/* change some fields of ONE branch on the server, found by its id (null = remove the field) */
+function updateBranchFields(branchId, fields){
+  return fbRootRef.child('branches').transaction(function(list){
+    if(!list) return list;                        // not loaded yet — Firebase retries with the real list
+    Object.keys(list).forEach(function(k){
+      var b=list[k];
+      if(b && b.id===branchId) Object.keys(fields).forEach(function(f){ if(fields[f]===null) delete b[f]; else b[f]=fields[f]; });
+    });
+    return list;
+  });
+}
 
 function sessionValid(sess){
   if(!sess||!sess.role)return false;
@@ -2052,7 +2067,7 @@ function closeModal(id){
   document.getElementById(id).classList.remove('open');
   if(id==='confirmModal'){ // reset so the next dialog never shows a leftover label/action
     var cb=document.getElementById('confirmBtn');
-    cb.onclick=null; cb.textContent='Delete'; cb.className='btn btn-danger btn-block';
+    cb.onclick=null; cb.textContent='Delete'; cb.className='btn btn-danger btn-block'; cb.disabled=false;
   }
 }
 function getBranch(id){return DB.branches.find(function(b){return b.id===id;});}
@@ -2650,6 +2665,8 @@ function renderOrderRow(o){
       +'<button class="btn btn-outline" onclick="event.stopPropagation();openEditOrderModal('+jsa(o.id)+')" '+lockAttr+'>✏️ Edit</button>'
       +'<button class="btn btn-outline" onclick="event.stopPropagation();invoiceOrder('+jsa(o.id)+')">📄 Invoice</button>'
       +'<button class="btn btn-outline" onclick="event.stopPropagation();printOrderInvoice('+jsa(o.id)+')">🖨 Print</button>'
+      +'<button class="btn btn-outline" onclick="event.stopPropagation();downloadOrderDoc('+jsa(o.id)+',\'pdf\')">⬇ PDF</button>'
+      +'<button class="btn btn-outline" onclick="event.stopPropagation();downloadOrderDoc('+jsa(o.id)+',\'jpg\')">⬇ JPG</button>'
       +'<button class="btn btn-outline" onclick="event.stopPropagation();confirmCancelOrder('+jsa(o.id)+')" '+(o.status==='Cancelled'?'disabled':lockAttr)+'>✕ Cancel</button>'
       +'<button class="btn btn-danger" onclick="event.stopPropagation();confirmDeleteOrder('+jsa(o.id)+')" '+delLock+'>🗑 Delete</button>'
     +'</div>';
@@ -2657,6 +2674,8 @@ function renderOrderRow(o){
     actions='<div class="cc-actions">'
       +'<button class="btn btn-outline" onclick="event.stopPropagation();restoreOrder('+jsa(o.id)+')">↩ Restore</button>'
       +'<button class="btn btn-outline" onclick="event.stopPropagation();invoiceOrder('+jsa(o.id)+')">📄 Invoice</button>'
+      +'<button class="btn btn-outline" onclick="event.stopPropagation();downloadOrderDoc('+jsa(o.id)+',\'pdf\')">⬇ PDF</button>'
+      +'<button class="btn btn-outline" onclick="event.stopPropagation();downloadOrderDoc('+jsa(o.id)+',\'jpg\')">⬇ JPG</button>'
       +'<button class="btn btn-danger" onclick="event.stopPropagation();confirmDeleteOrder('+jsa(o.id)+')">🗑 Delete</button>'
     +'</div>';
   }
@@ -2751,12 +2770,16 @@ function renderOrderView(){
   var delLock=(o.status==='Sent'||o.status==='Received')?lockAttr:'';
   var more=o.archived
     ? '<button class="btn btn-outline" onclick="restoreOrder('+jsa(o.id)+')">Restore</button>'
+      +'<button class="btn btn-outline" onclick="downloadOrderDoc('+jsa(o.id)+',\'pdf\')">⬇ PDF</button>'
+      +'<button class="btn btn-outline" onclick="downloadOrderDoc('+jsa(o.id)+',\'jpg\')">⬇ JPG</button>'
       +'<button class="btn btn-danger" onclick="confirmDeleteOrder('+jsa(o.id)+')">Delete</button>'
     : (o.status==='Cancelled'?'<button class="btn btn-outline" onclick="revertStatus('+jsa(o.id)+')">Undo cancel</button>':'')
       +(o.status==='Processing'||o.status==='Sent'||o.status==='Received'?'<button class="btn btn-outline" onclick="revertStatus('+jsa(o.id)+')">Back a step</button>':'')
       +(!locked&&o.items.length>1?'<button class="btn btn-outline" onclick="openSplitOrderModal('+jsa(o.id)+')">Split</button>':'')
       +'<button class="btn btn-outline" onclick="openEditOrderModal('+jsa(o.id)+')" '+lockAttr+'>Edit</button>'
       +'<button class="btn btn-outline" onclick="printOrderInvoice('+jsa(o.id)+')">Print</button>'
+      +'<button class="btn btn-outline" onclick="downloadOrderDoc('+jsa(o.id)+',\'pdf\')">⬇ PDF</button>'
+      +'<button class="btn btn-outline" onclick="downloadOrderDoc('+jsa(o.id)+',\'jpg\')">⬇ JPG</button>'
       +'<button class="btn btn-outline" onclick="confirmCancelOrder('+jsa(o.id)+')" '+(o.status==='Cancelled'?'disabled':lockAttr)+'>Cancel</button>'
       +'<button class="btn btn-danger" onclick="confirmDeleteOrder('+jsa(o.id)+')" '+delLock+'>Delete</button>';
   var facts=[
@@ -3032,6 +3055,10 @@ function renderTicket(o){
       +(o.carrier?'<div class="tk-note">🚚 Picked up by <strong>'+esc(o.carrier)+'</strong></div>':'')
       +(o.receivedNote?'<div class="tk-note red">📥 Delivery issue: '+esc(o.receivedNote)+'</div>':'')
       +'<button class="btn btn-wa btn-block ticket-share" onclick="shareWhatsApp('+jsa(o.id)+')">'+ico('chat')+'Share on WhatsApp</button>'
+      +'<div style="display:flex;gap:8px;margin-top:8px">'
+        +'<button class="btn btn-outline" style="flex:1" onclick="downloadOrderDoc('+jsa(o.id)+',\'pdf\')">⬇ PDF</button>'
+        +'<button class="btn btn-outline" style="flex:1" onclick="downloadOrderDoc('+jsa(o.id)+',\'jpg\')">⬇ JPG</button>'
+      +'</div>'
       +actions
     +'</div>'
   +'</div>';
@@ -3238,16 +3265,16 @@ function finishLogin(isAdmin, branchId, sessT){
 /* the old check (password hash stored in the database). Used only while
    secure sign-in is not switched on yet, so nothing stops working. */
 function legacyLogin(isAdmin, branchId, pw){
-  var mig={}, tok;
+  var mig={}, brMig={}, tok;   // brMig: branch id → fields (saved by id, not list position)
   if(isAdmin){
     tok=checkPw(DB, pw, true);
     if(tok==='legacy'){
       tok=setPw(DB, pw, true);
       mig.adminPwSalt=DB.adminPwSalt; mig.adminPwV=DB.adminPwV; mig.adminPassword=null;
-      DB.branches.forEach(function(b,i){
+      DB.branches.forEach(function(b){
         if(b.password!=null && String(b.password)!=='' && !b.pwV){
           setPw(b, String(b.password), false);
-          mig['branches/'+i+'/pwSalt']=b.pwSalt; mig['branches/'+i+'/pwV']=b.pwV; mig['branches/'+i+'/password']=null;
+          brMig[b.id]={pwSalt:b.pwSalt, pwV:b.pwV, password:null};
         }
       });
     }
@@ -3256,14 +3283,16 @@ function legacyLogin(isAdmin, branchId, pw){
     tok=checkPw(b, pw, false);
     if(tok==='legacy'){
       tok=setPw(b, pw, false);
-      var bi=DB.branches.indexOf(b);
-      mig['branches/'+bi+'/pwSalt']=b.pwSalt; mig['branches/'+bi+'/pwV']=b.pwV; mig['branches/'+bi+'/password']=null;
+      brMig[b.id]={pwSalt:b.pwSalt, pwV:b.pwV, password:null};
     }
   }
-  if(tok && Object.keys(mig).length){
+  if(tok && (Object.keys(mig).length || Object.keys(brMig).length)){
     if(serverBase){ serverBase.branches=deepCopy(DB.branches); serverBase.adminPwSalt=DB.adminPwSalt; serverBase.adminPwV=DB.adminPwV; serverBase.adminPassword=DB.adminPassword; }
+    var jobs=[];
+    if(Object.keys(mig).length) jobs.push(fbRootRef.update(mig));
+    Object.keys(brMig).forEach(function(id){ jobs.push(updateBranchFields(id, brMig[id])); });
     pendingWrites++;
-    fbRootRef.update(mig).then(function(){pendingWrites--;},function(e){pendingWrites--;toast('Sync error','Could not update the password on the server: '+e.message,'error');});
+    Promise.all(jobs).then(function(){pendingWrites--;},function(e){pendingWrites--;toast('Sync error','Could not update the password on the server: '+e.message,'error');});
   }
   return tok;
 }
@@ -3759,11 +3788,13 @@ function confirmDeleteMonth(){
   if(!list.length){toast('Nothing to delete','No archived orders in that month.','error');return;}
   var key=monthDelKey, branchId=ccBranchFilter;
   var b=branchId==='All'?null:getBranch(branchId);
-  document.getElementById('confirmMsg').textContent='Permanently delete '+list.length+' archived order'+(list.length!==1?'s':'')+' from '+monthLabel(key)+(b?' ('+b.name+')':' (all branches)')+'? This cannot be undone. Tip: press "Download first" to keep a copy.';
   var btn=document.getElementById('confirmBtn');
   btn.textContent='🗑 Delete '+list.length+' order'+(list.length!==1?'s':'');
   btn.className='btn btn-danger btn-block';
+  requireTypedDelete('Permanently delete '+list.length+' archived order'+(list.length!==1?'s':'')+' from '+monthLabel(key)+(b?' ('+b.name+')':' (all branches)')+'? This cannot be undone. Tip: press "Download first" to keep a copy.');
   btn.onclick=function(){
+    var t=document.getElementById('confirmType');
+    if(!t || t.value.trim().toUpperCase()!=='DELETE') return;
     var ids={};
     DB.orders.forEach(function(o){
       if(o.archived && monthKey(o.ts)===key && (branchId==='All'||o.branchId===branchId))ids[o.id]=true;
@@ -4190,6 +4221,261 @@ function printOrderInvoice(id){
   w.document.close();
   setTimeout(function(){try{w.focus();w.print();}catch(e){}},350);
 }
+
+/* ══════════════════════════════════════════════════════════
+   ORDER → PDF / JPG DOWNLOAD
+   The order is drawn on a canvas (no extra library, works offline):
+   · JPG = one long picture of the whole order (easy to send on WhatsApp)
+   · PDF = A4 pages; the item table continues on the next page if needed
+══════════════════════════════════════════════════════════ */
+var DOC_W=1240, DOC_H=1754, DOC_M=80;          // A4 at 150 dpi
+var DOC_FONT="Manrope, Inter, system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans Sinhala', 'Iskoola Pota', sans-serif";
+var DOC_MONO="'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace";
+var DOC_C={ink:'#17130F', ink2:'#4E4439', muted:'#8A7E6E', gold:'#A8782E', line:'#E6DCCB', head:'#F4EFE6', cat:'#FBF2DF', catLine:'#E9CF9A', red:'#B23A2A', redBg:'#FBEAE6'};
+function docFont(px,w,mono){ return (w||500)+' '+px+'px '+(mono?DOC_MONO:DOC_FONT); }
+function docLoadImg(src){ return new Promise(function(res){ var i=new Image(); i.onload=function(){res(i);}; i.onerror=function(){res(null);}; i.src=src; }); }
+function docWrap(c,text,maxW){
+  var out=[];
+  String(text==null?'':text).split(/\r?\n/).forEach(function(par){
+    var words=par.split(/\s+/).filter(Boolean), line='';
+    if(!words.length){ out.push(''); return; }
+    words.forEach(function(w){
+      var t=line?line+' '+w:w;
+      if(c.measureText(t).width<=maxW){ line=t; return; }
+      if(line) out.push(line);
+      while(w.length>1 && c.measureText(w).width>maxW){   // one very long word: cut it
+        var k=w.length-1; while(k>1 && c.measureText(w.slice(0,k)).width>maxW) k--;
+        out.push(w.slice(0,k)); w=w.slice(k);
+      }
+      line=w;
+    });
+    out.push(line);
+  });
+  return out.length?out:[''];
+}
+function docFit(c,text,maxW){
+  text=String(text==null?'':text);
+  if(c.measureText(text).width<=maxW) return text;
+  while(text.length>1 && c.measureText(text+'…').width>maxW) text=text.slice(0,-1);
+  return text+'…';
+}
+function docRect(c,x,y,w,h,r,fill,stroke){
+  c.beginPath(); c.moveTo(x+r,y); c.arcTo(x+w,y,x+w,y+h,r); c.arcTo(x+w,y+h,x,y+h,r); c.arcTo(x,y+h,x,y,r); c.arcTo(x,y,x+w,y,r); c.closePath();
+  if(fill){ c.fillStyle=fill; c.fill(); }
+  if(stroke){ c.strokeStyle=stroke; c.lineWidth=2; c.stroke(); }
+}
+function docText(c,t,x,y,font,color,align){ c.font=font; c.fillStyle=color; c.textAlign=align||'left'; c.fillText(t,x,y); c.textAlign='left'; }
+function docSpacing(c,v){ try{ c.letterSpacing=v; }catch(e){} }
+function docHasRcv(it){ return it.receivedQty!==undefined && it.receivedQty!==null && String(it.receivedQty).trim()!==''; }
+
+/* the order as a list of blocks (each knows its height and how to draw itself) */
+function orderDocBlocks(o, logo){
+  var m=document.createElement('canvas').getContext('2d');
+  var b=getBranch(o.branchId), C=DOC_C, M=DOC_M, W=DOC_W, CW=W-2*M, PAD=14;
+  var blocks=[];
+  var hasRcv=o.items.some(docHasRcv);
+  var cols=[{k:'n',t:'#',w:56},{k:'item',t:'Item',w:0},{k:'qty',t:'Qty',w:120,r:true}];
+  if(hasRcv) cols.push({k:'rcv',t:'Received',w:130,r:true});
+  cols.push({k:'unit',t:'Unit',w:120},{k:'pri',t:'Priority',w:130},{k:'note',t:'Note',w:hasRcv?190:230});
+  cols[1].w=CW-cols.reduce(function(a,x){return a+x.w;},0);
+  var cx=M, col={}; cols.forEach(function(x){ x.x=cx; cx+=x.w; col[x.k]=x; });
+
+  /* heading */
+  var bName=b?b.name:'Unknown branch';
+  m.font=docFont(40,800); var bLines=docWrap(m,bName,CW);
+  var meta=[['Order No.',o.id],['Date',fmtDate(o.ts)],['Status',(STATUS_LABEL[o.status]||o.status)+(o.archived?' · Archived':'')]];
+  if(o.by) meta.push(['Requested by',o.by]);
+  if(o.carrier) meta.push(['Driver',o.carrier]);
+  meta.push(['Items',String(o.items.length)]);
+  var metaRows=Math.ceil(meta.length/3);
+  var headH=178+26+bLines.length*50+24+metaRows*78+10;
+  blocks.push({t:'head',h:headH,draw:function(c,y){
+    docSpacing(c,'4px');
+    docText(c,'WINDMILL CAFE & ROASTERY',M,y+6,docFont(17,800),C.gold);
+    docSpacing(c,'0px');
+    docText(c,'Dispatch Order',M,y+38,docFont(50,800),C.ink);
+    if(logo) c.drawImage(logo,W-M-150,y-16,160,160);
+    c.fillStyle=C.ink; c.fillRect(M,y+150,CW,3);
+    var yy=y+178;
+    docText(c,'BRANCH',M,yy,docFont(16,800),C.muted);
+    bLines.forEach(function(l,i){ docText(c,l,M,yy+26+i*50,docFont(40,800),C.ink); });
+    yy+=26+bLines.length*50+24;
+    var cw3=CW/3;
+    meta.forEach(function(f,i){
+      var x=M+(i%3)*cw3, ry=yy+Math.floor(i/3)*78, fnt=docFont(23,700,f[0]==='Order No.');
+      docText(c,f[0].toUpperCase(),x,ry,docFont(15,800),C.muted);
+      c.font=fnt; docText(c,docFit(c,f[1],cw3-24),x,ry+24,fnt,C.ink);
+    });
+  }});
+
+  /* notes */
+  function noteBlock(label,text,bg,border,color){
+    m.font=docFont(20,500); var lines=docWrap(m,text,CW-48), h=lines.length*29+62;
+    blocks.push({t:'note',h:h+18,draw:function(c,y){
+      docRect(c,M,y,CW,h,14,bg,border);
+      docText(c,label,M+24,y+16,docFont(14,800),color);
+      lines.forEach(function(l,i){ docText(c,l,M+24,y+42+i*29,docFont(20,500),C.ink); });
+    }});
+  }
+  if(o.status==='Cancelled') noteBlock('CANCELLED','This request was cancelled by Main Branch.',C.redBg,'#F1C9C0',C.red);
+  if(o.note) noteBlock('NOTE FROM BRANCH',o.note,C.cat,C.catLine,C.gold);
+  if(o.receivedNote) noteBlock('DELIVERY REPORT',o.receivedNote,C.redBg,'#F1C9C0',C.red);
+
+  /* table */
+  var thead={t:'thead',h:50,draw:function(c,y){
+    c.fillStyle=C.head; c.fillRect(M,y,CW,50);
+    cols.forEach(function(x){ docText(c,x.t.toUpperCase(),x.r?x.x+x.w-PAD:x.x+PAD,y+17,docFont(15,800),C.muted,x.r?'right':'left'); });
+    c.fillStyle=C.line; c.fillRect(M,y+48,CW,2);
+  }};
+  blocks.push(thead);
+  var groups=[], gi={};
+  o.items.forEach(function(it){ var k=it.catName||'Other'; if(gi[k]===undefined){gi[k]=groups.length; groups.push({name:k,emoji:it.catEmoji||'',items:[]});} groups[gi[k]].items.push(it); });
+  var n=0, totals={};
+  groups.forEach(function(g){
+    blocks.push({t:'cat',h:46,draw:function(c,y){
+      c.fillStyle=C.cat; c.fillRect(M,y,CW,46);
+      docSpacing(c,'1px');
+      docText(c,(g.emoji?g.emoji+'  ':'')+String(g.name).toUpperCase()+'  ·  '+g.items.length,M+PAD,y+14,docFont(16,800),C.gold);
+      docSpacing(c,'0px');
+    }});
+    g.items.forEach(function(it){
+      n++; var num=n, diff=receivedDiff(it);
+      if(o.status!=='Cancelled') addUnits(totals,it.qty,it.unit);
+      m.font=docFont(21,700); var nameL=docWrap(m,it.name,col.item.w-2*PAD);
+      var extra=(diff||it.hasIssue)?('Received '+(docHasRcv(it)?it.receivedQty:'0')+(diff?' · '+diff:'')+(it.issueNote?' · '+it.issueNote:'')):'';
+      m.font=docFont(16,600); var extraL=extra?docWrap(m,extra,col.item.w-2*PAD):[];
+      m.font=docFont(17,500); var noteL=it.note?docWrap(m,it.note,col.note.w-2*PAD):[];
+      var h=Math.max(nameL.length*28+extraL.length*22, noteL.length*23, 28)+28;
+      blocks.push({t:'item',h:h,draw:function(c,y){
+        var ty=y+14;
+        docText(c,String(num),col.n.x+PAD,ty+2,docFont(17,600,true),C.muted);
+        nameL.forEach(function(l,i){ docText(c,l,col.item.x+PAD,ty+i*28,docFont(21,700),C.ink); });
+        extraL.forEach(function(l,i){ docText(c,l,col.item.x+PAD,ty+nameL.length*28+2+i*22,docFont(16,600),C.red); });
+        docText(c,String(it.qty),col.qty.x+col.qty.w-PAD,ty,docFont(21,700,true),C.ink,'right');
+        if(col.rcv && docHasRcv(it)) docText(c,String(it.receivedQty),col.rcv.x+col.rcv.w-PAD,ty,docFont(21,700,true),diff?C.red:C.ink,'right');
+        var uf=docFont(19,600); c.font=uf; docText(c,docFit(c,it.unit||'—',col.unit.w-2*PAD),col.unit.x+PAD,ty+2,uf,C.ink2);
+        if(it.priority==='High') docText(c,'⚡ Urgent',col.pri.x+PAD,ty+2,docFont(18,800),C.red);
+        else docText(c,'Normal',col.pri.x+PAD,ty+2,docFont(18,600),C.muted);
+        noteL.forEach(function(l,i){ docText(c,l,col.note.x+PAD,ty+2+i*23,docFont(17,500),C.ink2); });
+        c.fillStyle=C.line; c.fillRect(M,y+h-2,CW,2);
+      }});
+    });
+  });
+  blocks.push({t:'total',h:84,draw:function(c,y){
+    docText(c,'TOTAL',M+PAD,y+28,docFont(15,800),C.muted);
+    var tf=docFont(22,800); c.font=tf;
+    docText(c,docFit(c,o.items.length+' item'+(o.items.length!==1?'s':'')+'   ·   '+qtyText(totals),CW-120),W-M-PAD,y+24,tf,C.ink,'right');
+  }});
+  return {blocks:blocks, thead:thead, branch:bName};
+}
+/* split the blocks into A4 pages; the table heading repeats on every page */
+function paginateOrderDoc(doc,o){
+  var top=DOC_M, bottom=DOC_H-DOC_M-40, pages=[], cur, y, placed;
+  function newPage(cont){
+    cur=[]; pages.push(cur); y=top; placed=0;
+    if(cont){
+      cur.push({y:y,b:{h:52,draw:function(c,yy){ docText(c,o.id+'  ·  '+doc.branch+'  (continued)',DOC_M,yy+8,docFont(18,700),DOC_C.muted); }}});
+      y+=52;
+    }
+  }
+  newPage(false);
+  doc.blocks.forEach(function(b,i){
+    var need=b.h, nx=doc.blocks[i+1];
+    if((b.t==='cat'||b.t==='thead') && nx) need+=nx.h;   // never leave a heading alone at the bottom
+    if(nx && nx.t==='total') need+=nx.h;                 // keep the last item and the total together
+    if(placed && y+need>bottom){
+      newPage(true);
+      if(b.t==='item'||b.t==='cat'){ cur.push({y:y,b:doc.thead}); y+=doc.thead.h; }
+    }
+    cur.push({y:y,b:b}); y+=b.h; placed++;
+  });
+  return pages;
+}
+function drawOrderDocCanvas(items, height, o, footer){
+  var s=Math.min(1, Math.sqrt(16e6/(DOC_W*height)));   // phones can't make huge pictures
+  var cv=document.createElement('canvas'); cv.width=Math.round(DOC_W*s); cv.height=Math.round(height*s);
+  var c=cv.getContext('2d');
+  c.scale(s,s); c.textBaseline='top';
+  c.fillStyle='#ffffff'; c.fillRect(0,0,DOC_W,height);
+  items.forEach(function(p){ c.save(); c.textBaseline='top'; p.b.draw(c,p.y); c.restore(); });
+  var fy=height-DOC_M+10;
+  c.fillStyle=DOC_C.line; c.fillRect(DOC_M,fy-16,DOC_W-2*DOC_M,2);
+  docText(c,'Windmill Dispatch  ·  '+o.id,DOC_M,fy,docFont(15,600),DOC_C.muted);
+  docText(c,footer,DOC_W-DOC_M,fy,docFont(15,600),DOC_C.muted,'right');
+  return cv;
+}
+function docJpegBytes(cv){
+  var bin=atob(cv.toDataURL('image/jpeg',0.92).split(',')[1]), u=new Uint8Array(bin.length);
+  for(var i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i);
+  return u;
+}
+/* a small PDF writer: one JPEG picture per A4 page */
+function jpegPagesToPdf(jpegs, wPx, hPx){
+  var PW=595.28, PH=841.89, parts=[], offs=[], len=0, n=jpegs.length, total=2+n*3;
+  function bytes(s){ var u=new Uint8Array(s.length); for(var i=0;i<s.length;i++) u[i]=s.charCodeAt(i)&255; return u; }
+  function add(x){ var u=typeof x==='string'?bytes(x):x; parts.push(u); len+=u.length; }
+  function obj(id,body){ offs[id]=len; add(id+' 0 obj\n'); body(); add('\nendobj\n'); }
+  add('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+  obj(1,function(){ add('<< /Type /Catalog /Pages 2 0 R >>'); });
+  var kids=[]; for(var i=0;i<n;i++) kids.push((3+i*3)+' 0 R');
+  obj(2,function(){ add('<< /Type /Pages /Kids ['+kids.join(' ')+'] /Count '+n+' >>'); });
+  jpegs.forEach(function(j,i){
+    var p=3+i*3, cs='q '+PW+' 0 0 '+PH+' 0 0 cm /Im0 Do Q';
+    obj(p,function(){ add('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '+PW+' '+PH+'] /Resources << /XObject << /Im0 '+(p+2)+' 0 R >> >> /Contents '+(p+1)+' 0 R >>'); });
+    obj(p+1,function(){ add('<< /Length '+cs.length+' >>\nstream\n'+cs+'\nendstream'); });
+    obj(p+2,function(){ add('<< /Type /XObject /Subtype /Image /Width '+wPx+' /Height '+hPx+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+j.length+' >>\nstream\n'); add(j); add('\nendstream'); });
+  });
+  var xref=len, x='xref\n0 '+(total+1)+'\n0000000000 65535 f \n';
+  for(var k=1;k<=total;k++) x+=String(offs[k]).padStart(10,'0')+' 00000 n \n';
+  add(x+'trailer\n<< /Size '+(total+1)+' /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n');
+  return new Blob(parts,{type:'application/pdf'});
+}
+/* iPhone: open the share sheet (Save to Files / Photos / WhatsApp); others: normal download */
+function docSave(blob,name){
+  var isIOS=/iPhone|iPad|iPod/i.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
+  function dl(){
+    var url=URL.createObjectURL(blob), a=document.createElement('a');
+    a.href=url; a.download=name; document.body.appendChild(a); a.click();
+    setTimeout(function(){ a.remove(); URL.revokeObjectURL(url); },4000);
+  }
+  if(isIOS && navigator.canShare && typeof File==='function'){
+    try{
+      var f=new File([blob],name,{type:blob.type});
+      if(navigator.canShare({files:[f]})) return navigator.share({files:[f],title:name}).catch(function(e){ if(!(e&&e.name==='AbortError')) dl(); });
+    }catch(e){}
+  }
+  dl(); return Promise.resolve();
+}
+var docBusy=false;
+function downloadOrderDoc(id,kind){
+  var o=DB.orders.find(function(x){return x.id===id;});
+  if(!o||docBusy)return;
+  docBusy=true;
+  var fonts=(document.fonts&&document.fonts.load)
+    ? Promise.all(['800 20px Manrope','700 20px Manrope','600 20px Manrope','500 20px Manrope','600 20px "JetBrains Mono"','700 20px "JetBrains Mono"'].map(function(f){ return document.fonts.load(f).catch(function(){}); }))
+    : Promise.resolve();
+  var name='Windmill-Order-'+String(o.id).replace(/[^A-Za-z0-9_-]/g,'')+(kind==='pdf'?'.pdf':'.jpg');
+  Promise.all([docLoadImg(LOGO_URI),fonts]).then(function(r){
+    var doc=orderDocBlocks(o,r[0]);
+    if(kind==='pdf'){
+      var pages=paginateOrderDoc(doc,o);
+      var jpgs=pages.map(function(p,i){ return docJpegBytes(drawOrderDocCanvas(p,DOC_H,o,'Page '+(i+1)+' of '+pages.length)); });
+      return docSave(jpegPagesToPdf(jpgs,DOC_W,DOC_H),name);
+    }
+    var y=DOC_M, items=doc.blocks.map(function(b){ var p={y:y,b:b}; y+=b.h; return p; });
+    var cv=drawOrderDocCanvas(items,y+40+DOC_M,o,'Printed '+fmtDate(Date.now()));
+    return new Promise(function(res){ cv.toBlob(res,'image/jpeg',0.92); }).then(function(bl){
+      if(!bl) throw new Error('Could not make the picture');
+      return docSave(bl,name);
+    });
+  }).then(function(){
+    docBusy=false;
+    toast(kind==='pdf'?'PDF ready ⬇':'Picture ready ⬇',name,'success');
+  }).catch(function(e){
+    docBusy=false; console.error(e);
+    toast('Could not download',(e&&e.message)||'Error','error');
+  });
+}
 function confirmClearBranch(id){
   var b=getBranch(id);
   if(!b)return;
@@ -4373,31 +4659,41 @@ function buildOverview(){
     +'</div>';
 }
 /* ── FULL ITEM REPORT: MONTHLY DELETE ──
-   Deletes ALL orders of the chosen month (any status, active or
-   archived) — optionally only for the branch picked in the report filter. */
+   FIX (safety): only ARCHIVED orders of the chosen month are deleted
+   (all branches). New / Packing / On the way / Delivered orders that are
+   still on the board are never touched, and the admin must type DELETE. */
 var rptDelMonth='';
 function rptDelTargets(){
   return DB.orders.filter(function(o){
-    return monthKey(o.ts)===rptDelMonth;
+    return o.archived && monthKey(o.ts)===rptDelMonth;
   });
 }
 function buildRptMonthDelete(){
-  var keys=uniqueSorted(DB.orders.map(function(o){return monthKey(o.ts);})).sort().reverse();
+  var counts=archivedMonthCounts(DB.orders.filter(function(o){return o.archived;}));
+  var keys=Object.keys(counts).sort().reverse();
   if(!keys.length)return '';
-  if(keys.indexOf(rptDelMonth)<0)rptDelMonth=keys[0];
-  var opts=keys.map(function(k){return '<option value="'+k+'"'+(rptDelMonth===k?' selected':'')+'>'+monthLabel(k)+'</option>';}).join('');
-  var b=null;
+  if(keys.indexOf(rptDelMonth)<0)rptDelMonth=keys[keys.length-1]; // default: oldest month
+  var opts=keys.map(function(k){return '<option value="'+k+'"'+(rptDelMonth===k?' selected':'')+'>'+monthLabel(k)+' — '+counts[k]+' archived</option>';}).join('');
   return '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 14px;padding:12px;border:1px dashed var(--danger);border-radius:12px">'
     +'<span style="font-weight:600">🗑 Monthly Delete</span>'
     +'<select class="fselect" style="flex:1;min-width:160px" onchange="rptDelMonth=this.value">'+opts+'</select>'
     +'<button class="btn btn-outline" onclick="exportRptMonthCsv()">⬇ Download first</button>'
     +'<button class="btn btn-danger" onclick="confirmDeleteRptMonth()">🗑 Delete month</button>'
-    +'<div class="card-note" style="flex-basis:100%">Select a month and press Delete — <b>everything</b> in that month is removed (all branches, all items, every status incl. Archived). Report filters do not limit this. This cannot be undone.</div>'
+    +'<div class="card-note" style="flex-basis:100%">Deletes the <b>archived</b> orders of that month (all branches). Orders still on the board are never deleted — archive them first. This cannot be undone.</div>'
     +'</div>';
+}
+/* the confirm box asks to type DELETE before the red button works */
+function requireTypedDelete(msg){
+  var box=document.getElementById('confirmMsg'), btn=document.getElementById('confirmBtn');
+  box.innerHTML=esc(msg)
+    +'<div style="margin-top:12px;font-weight:700;color:var(--danger)">Type DELETE to confirm</div>'
+    +'<input class="finput" id="confirmType" autocomplete="off" autocapitalize="characters" placeholder="DELETE" style="margin-top:6px;text-align:center;letter-spacing:2px">';
+  btn.disabled=true;
+  document.getElementById('confirmType').oninput=function(){ btn.disabled=this.value.trim().toUpperCase()!=='DELETE'; };
 }
 function exportRptMonthCsv(){
   var list=rptDelTargets();
-  if(!list.length){toast('Nothing to export','No orders in that month.','error');return;}
+  if(!list.length){toast('Nothing to export','No archived orders in that month.','error');return;}
   var rows=[['Order ID','Branch','Category','Item','Ordered Qty','Received Qty','Difference','Unit','Priority','Status','Archived','Date']];
   list.forEach(function(o){
     var b=getBranch(o.branchId);
@@ -4410,16 +4706,18 @@ function exportRptMonthCsv(){
 }
 function confirmDeleteRptMonth(){
   var list=rptDelTargets();
-  if(!list.length){toast('Nothing to delete','No orders in that month.','error');return;}
+  if(!list.length){toast('Nothing to delete','No archived orders in that month.','error');return;}
   var key=rptDelMonth;
-  document.getElementById('confirmMsg').textContent='⚠ Permanently delete ALL '+list.length+' order'+(list.length!==1?'s':'')+' from '+monthLabel(key)+' (all branches) — including Pending / Processing / Sent / Received orders? This cannot be undone. Tip: press "Download first" to keep a copy.';
   var btn=document.getElementById('confirmBtn');
   btn.textContent='🗑 Delete '+list.length+' order'+(list.length!==1?'s':'');
   btn.className='btn btn-danger btn-block';
+  requireTypedDelete('⚠ Permanently delete '+list.length+' archived order'+(list.length!==1?'s':'')+' from '+monthLabel(key)+' (all branches)? This cannot be undone. Tip: press "Download first" to keep a copy.');
   btn.onclick=function(){
+    var t=document.getElementById('confirmType');
+    if(!t || t.value.trim().toUpperCase()!=='DELETE') return;
     var ids={};
     DB.orders.forEach(function(o){
-      if(monthKey(o.ts)===key)ids[o.id]=true;
+      if(o.archived && monthKey(o.ts)===key)ids[o.id]=true;
     });
     var n=Object.keys(ids).length;
     DB.orders=DB.orders.filter(function(o){return !ids[o.id];});
