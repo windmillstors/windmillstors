@@ -1197,6 +1197,15 @@ img,svg,video{max-width:100%;}
 .lg-cred span{display:block;font-size:8.5px;font-weight:700;letter-spacing:.22em;text-transform:uppercase;color:#8C8174}
 .lg-cred .wsig{display:block;font-size:21px;margin:2px auto 0;background:linear-gradient(135deg,#E7C987,#C49A52 45%,#9C7432);-webkit-background-clip:text;background-clip:text;color:transparent}
 .lg-cred .cpy{color:#7d7266;margin-top:5px}
+.lg-cred .edmh,.abt .abt-edmh{display:block;font-style:normal;font-family:'Cinzel','Fraunces',Georgia,serif;font-size:15px;font-weight:600;letter-spacing:.34em;padding-left:.34em;margin:6px auto 2px;background:linear-gradient(135deg,#E7C987,#C49A52 45%,#9C7432);-webkit-background-clip:text;background-clip:text;color:transparent}
+.abt{text-align:center;padding:26px 18px 22px;margin-bottom:96px;border-radius:22px;background:var(--card,#FFFDF9);border:1px solid var(--line,#EADFCB)}
+.abt-logo{display:block;width:40px;height:auto;margin:0 auto 12px;filter:brightness(0) saturate(100%) invert(52%) sepia(40%) saturate(700%) hue-rotate(2deg) brightness(.92)}
+.abt-n{display:block;font-family:'Cinzel','Fraunces',Georgia,serif;font-weight:600;font-size:22px;line-height:1;letter-spacing:.34em;padding-left:.34em;color:#1D1814}
+.abt-s{font-size:12px;color:var(--muted,#8C8174);margin-top:7px}
+.abt-r{width:46px;height:1px;margin:16px auto;background:linear-gradient(90deg,transparent,#C9A063,transparent)}
+.abt-d{font-family:'Manrope','Inter',sans-serif;font-size:8.5px;font-weight:700;letter-spacing:.22em;text-transform:uppercase;color:var(--muted,#8C8174)}
+.abt .abt-sig{display:block;font-size:28px;margin:4px auto 0;padding:4px 18px;background:linear-gradient(135deg,#E7C987,#C49A52 45%,#9C7432);-webkit-background-clip:text;background-clip:text;color:transparent}
+.abt-c{font-family:'Manrope','Inter',sans-serif;font-size:10.5px;color:var(--muted,#8C8174);margin-top:10px;letter-spacing:.02em}
 .lg-pw{padding:0 8px 0 16px!important}
 .lg-pw button.pwt{width:auto;height:36px;padding:0 12px;border-radius:10px;font:700 11px/1 'Manrope','Inter',sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#A8782E;background:transparent;transition:background .2s,color .2s}
 .lg-pw button.pwt:hover,.lg-pw button.pwt:active{background:#F6EEDF;color:#7A4E0E}
@@ -2519,7 +2528,7 @@ function renderLanding(){
       +'</form>'
       +'<div class="lg-sheet-bg'+(lgOpen?' open':'')+'" onclick="lgClose()"></div>'
       +'<div class="lg-foot">'+ico('shield')+'Secure sign-in</div>'
-      +'<div class="lg-cred"><span>Designed &amp; developed by</span><i class="wsig">Dinesh Hemachandra</i><em class="cpy">&copy; '+new Date().getFullYear()+' WINDMILL &middot; All Rights Reserved</em></div>'
+      +'<div class="lg-cred"><span>Designed &amp; developed by</span><i class="edmh">E &middot; D &middot; M &middot; H</i><em class="cpy">&copy; '+new Date().getFullYear()+' WINDMILL &middot; All Rights Reserved</em></div>'
     +'</div>';
   var np=document.getElementById('loginPw'); if(np) np.value=pwVal;
   restoreFocus(foc);
@@ -2612,7 +2621,7 @@ function renderAdmin(){
   if(adminTab==='overview'){
     body.innerHTML='<div class="pg-head"><div><h1>Reports</h1><div class="pg-sub">Quantities, trends and delivery issues · '+liveLabel()+(archWait?' · <b>loading archived orders…</b>':'')+'</div></div><div class="sp"></div><button class="btn btn-outline" onclick="downloadBackup()">'+ico('db')+'Download backup</button></div>'+buildOverview();
   }else if(adminTab==='branches'){
-    body.innerHTML='<div class="pg-head"><div><h1>Branches</h1><div class="pg-sub">Logins, codes and the Main Branch password</div></div></div>'+buildBranchesTab();
+    body.innerHTML='<div class="pg-head"><div><h1>Branches</h1><div class="pg-sub">Logins, codes and the Main Branch password</div></div></div>'+buildBranchesTab()+'<div class="sec-t" style="margin-top:22px">About</div>'+buildAbout(true);
   }else{
     body.innerHTML=buildControlCenter();
   }
@@ -3111,7 +3120,7 @@ function renderBranch(b){
     '<div class="br-wrap bt-'+branchTab+'">'+hero
       +'<div class="br-main">'
         +'<div class="pane-new">'+form+'</div>'
-        +'<div class="pane-home">'+list+'</div>'
+        +'<div class="pane-home">'+list+'<div class="sec-t" style="margin-top:26px">About</div>'+buildAbout()+'</div>'
       +'</div>'
       +'<button class="fab" id="fabBtn" onclick="setBranchTab(\'new\')">＋ New request'+(cart.length?' · '+cart.length+' in list':'')+'</button>'
     +'</div>';
@@ -5128,6 +5137,13 @@ function buildSecurityCard(){
           +'<button class="btn btn-teal" onclick="copyRules()" '+(allDone?'':'disabled title="Secure every branch first"')+'>📋 Copy rules</button>'
           +' <button class="btn btn-outline" onclick="dbLockState=\'unknown\';checkDbLock();toast(\'Checking…\',\'\',\'\')">↻ Check again</button>',false))
   +'</div>';
+}
+/* About card: full developer signature, inside the app */
+function buildAbout(full){
+  return '<div class="abt"><img class="abt-logo" src="'+MARK_LIGHT+'" alt=""><b class="abt-n">WINDMILL</b>'
+    +'<div class="abt-s">Dispatch App &middot; Version '+APP_VERSION+'</div><div class="abt-r"></div>'
+    +'<div class="abt-d">Designed &amp; developed by</div>'+(full?'<i class="wsig abt-sig">Dinesh Hemachandra</i>':'<i class="abt-edmh">E &middot; D &middot; M &middot; H</i>')
+    +'<div class="abt-c">&copy; '+new Date().getFullYear()+' WINDMILL &middot; All Rights Reserved</div></div>';
 }
 function buildBranchesTab(){
   var canAdd=DB.branches.length<MAX_BRANCHES;
