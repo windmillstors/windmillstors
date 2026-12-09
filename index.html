@@ -293,6 +293,14 @@ table.rtable tr:hover td{background:var(--paper);}
 .rcv-item-row2 input[type="text"]{flex:1;padding:7px 10px;border:1px solid var(--line2);border-radius:8px;font-size:13px;font-family:inherit;}
 .rcv-issue-lbl{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--danger);white-space:nowrap;cursor:pointer;}
 .rcv-issue-note{margin-top:7px;}
+#receiveItemsBody{overflow-x:hidden!important;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.rcv-item{box-sizing:border-box;width:100%;max-width:100%;min-width:0}
+.rcv-item-top{gap:10px;min-width:0}
+.rcv-item-name{min-width:0;overflow-wrap:anywhere}
+.rcv-item-ordered{flex:0 0 auto}
+.rcv-item-row2{min-width:0}
+.rcv-item-row2 input[type="text"]{min-width:0;width:100%;box-sizing:border-box}
+.rcv-issue-lbl{flex:0 0 auto}
 .rcv-issue-note input{width:100%;padding:7px 10px;border:1px solid var(--danger);border-radius:8px;font-size:12.5px;font-family:inherit;background:var(--danger-bg);}
 .split-item{display:flex;align-items:center;gap:10px;border:1px solid var(--line2);border-radius:10px;padding:10px 12px;margin-bottom:8px;background:var(--paper);cursor:pointer;}
 .split-item input[type="checkbox"]{width:17px;height:17px;flex-shrink:0;}
