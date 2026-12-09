@@ -1206,6 +1206,13 @@ img,svg,video{max-width:100%;}
 .lg-cred .wsig{display:block;font-size:21px;margin:2px auto 0;background:linear-gradient(135deg,#E7C987,#C49A52 45%,#9C7432);-webkit-background-clip:text;background-clip:text;color:transparent}
 .lg-cred .cpy{color:#7d7266;margin-top:5px}
 .lg-cred .edmh,.abt .abt-edmh{display:block;font-style:normal;font-family:'Cinzel','Fraunces',Georgia,serif;font-size:15px;font-weight:600;letter-spacing:.34em;padding-left:.34em;margin:6px auto 2px;background:linear-gradient(135deg,#E7C987,#C49A52 45%,#9C7432);-webkit-background-clip:text;background-clip:text;color:transparent}
+.abB{text-align:center;margin:auto 0 0;padding:56px 0 4px;font-family:'Manrope','Inter',sans-serif}
+.abB .r{width:40px;height:1px;margin:0 auto 14px;background:linear-gradient(90deg,transparent,#C9A063,transparent)}
+.abB b{display:block;font:600 11px/1 'Cinzel','Fraunces',Georgia,serif;letter-spacing:.32em;padding-left:.32em;color:#6F655A}
+.abB span{display:block;font-size:8px;font-weight:700;letter-spacing:.2em;text-transform:uppercase;color:#9A8F80;margin-top:9px}
+.abB i{display:block;font:600 12px/1 'Cinzel','Fraunces',Georgia,serif;font-style:normal;letter-spacing:.3em;padding-left:.3em;color:#A8782E;margin-top:5px}
+.abB em{display:block;font-style:normal;font-size:9.5px;color:#9A8F80;margin-top:8px}
+@media (max-width:899px){ .bt-home .pane-home{display:flex;flex-direction:column;min-height:calc(100vh - 300px);min-height:calc(100dvh - 300px)} }
 .abt{text-align:center;padding:26px 18px 22px;margin-bottom:96px;border-radius:22px;background:var(--card,#FFFDF9);border:1px solid var(--line,#EADFCB)}
 .abt-logo{display:block;width:40px;height:auto;margin:0 auto 12px;filter:brightness(0) saturate(100%) invert(52%) sepia(40%) saturate(700%) hue-rotate(2deg) brightness(.92)}
 .abt-n{display:block;font-family:'Cinzel','Fraunces',Georgia,serif;font-weight:600;font-size:22px;line-height:1;letter-spacing:.34em;padding-left:.34em;color:#1D1814}
@@ -3128,7 +3135,7 @@ function renderBranch(b){
     '<div class="br-wrap bt-'+branchTab+'">'+hero
       +'<div class="br-main">'
         +'<div class="pane-new">'+form+'</div>'
-        +'<div class="pane-home">'+list+'<div class="sec-t" style="margin-top:26px">About</div>'+buildAbout()+'</div>'
+        +'<div class="pane-home">'+list+buildAbout()+'</div>'
       +'</div>'
       +'<button class="fab" id="fabBtn" onclick="setBranchTab(\'new\')">＋ New request'+(cart.length?' · '+cart.length+' in list':'')+'</button>'
     +'</div>';
@@ -5148,6 +5155,7 @@ function buildSecurityCard(){
 }
 /* About card: full developer signature, inside the app */
 function buildAbout(full){
+  if(!full) return '<div class="abB"><div class="r"></div><b>WINDMILL DISPATCH &middot; V'+APP_VERSION+'</b><span>Designed &amp; developed by</span><i>E &middot; D &middot; M &middot; H</i><em>&copy; '+new Date().getFullYear()+' WINDMILL &middot; All Rights Reserved</em></div>';
   return '<div class="abt"><img class="abt-logo" src="'+MARK_LIGHT+'" alt=""><b class="abt-n">WINDMILL</b>'
     +'<div class="abt-s">Dispatch App &middot; Version '+APP_VERSION+'</div><div class="abt-r"></div>'
     +'<div class="abt-d">Designed &amp; developed by</div>'+(full?'<i class="wsig abt-sig">Dinesh Hemachandra</i>':'<i class="abt-edmh">E &middot; D &middot; M &middot; H</i>')

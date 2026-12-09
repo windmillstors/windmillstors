@@ -4,7 +4,7 @@
    Several Windmill apps share windmillinvoice.github.io (and so share one cache store),
    so this app only ever deletes its OWN old caches (names starting with PREFIX). */
 const PREFIX = 'windmill-orders-';
-const CACHE = PREFIX + 'v5';
+const CACHE = PREFIX + 'v6';
 const SHELL = ['./', './index.html', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png', './icons/favicon-64.png'];
 
